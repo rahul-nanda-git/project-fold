@@ -284,7 +284,7 @@ function spawnSkitter(){
   s.from.copy(portal.position).addScaledVector(side,(Math.random()-.5)*.5).add(new THREE.Vector3(0,PH-.12+(Math.random()-.5)*.3,0)).addScaledVector(fwd,-.05);
   s.to.copy(portal.position).addScaledVector(side,(Math.random()-.5)*.8).addScaledVector(fwd,.55);
   s.pos.copy(s.from);s.g.position.copy(s.from);s.g.quaternion.copy(portal.quaternion);s.g.scale.setScalar(.01);
-  scene.add(s.g);skitters.push(s);chitter();
+  scene.add(s.g);skitters.push(s);chitter(s.from);
 }
 
 // ---------- first-person viewmodel: gloved hands holding the KR-2 ----------
@@ -374,13 +374,26 @@ function updateFX(dt){
 
 // ---------- sound ----------
 let ac=null,hum=null;
+// Recorded sound effects (generated for Project Fold), loaded once and played through Web Audio
+const SFX_BASE='https://cdn.creativeclaw.co/u/2bc57f1a/audio/';
+const SFX_FILES={shot:'de1591b6-cba0-47ad-aa2f-3e2ffa5ecfeb',vent:'6ed29a18-ea4c-4f7d-84a7-47b57162a737',chitter:'5e6d6aa2-83b7-4c8a-87fd-b6a2da0693b7',death:'a524fee4-684b-4b2b-8374-135b2edffd71',
+  weak:'b4e3393c-4be7-4a21-a822-dcc385b0da6b',portal:'71163850-8169-4bc8-93cd-6edc23461af5',hum:'99acd200-489a-4ae7-b6e4-1a45e20a94da',hit:'b4409b1a-d5b4-4f5a-a2d5-4b349d8fbbdc',seal:'aa4fd5b3-7691-483c-9d37-1d5595d14ce0'};
+const sfxRaw={},sfxBuf={};
+for(const [k,id] of Object.entries(SFX_FILES))sfxRaw[k]=fetch(SFX_BASE+id+'.mp3').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
+async function decodeSfx(){for(const k in sfxRaw){if(sfxBuf[k])continue;try{const b=await sfxRaw[k];if(b)sfxBuf[k]=await ac.decodeAudioData(b.slice(0))}catch(e){}}}
+function sfx(name,{vol=.8,rate=1,pan=0,loop=false}={}){
+  const b=sfxBuf[name];if(!ac||!b)return null;
+  const src=ac.createBufferSource(),g=ac.createGain(),p=ac.createStereoPanner();src.buffer=b;src.playbackRate.value=rate;src.loop=loop;g.gain.value=vol;p.pan.value=Math.max(-1,Math.min(1,pan));
+  src.connect(g).connect(p).connect(ac.destination);src.start();return {src,g};
+}
+function panOf(pos){const c=viewCam(),v=pos.clone().applyMatrix4(c.matrixWorldInverse);return Math.max(-1,Math.min(1,v.x/1.2))}
 function tone(f,d=.1,type='sine',v=.06,to=0){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;if(to)o.frequency.exponentialRampToValueAtTime(to,ac.currentTime+d);g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
 function noise(d=.2,f=900,v=.2,type='lowpass'){if(!ac)return;const n=ac.sampleRate*d|0,b=ac.createBuffer(1,n,ac.sampleRate),c=b.getChannelData(0);for(let i=0;i<n;i++)c[i]=(Math.random()*2-1)*(1-i/n)**2;const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();fl.type=type;fl.frequency.value=f;g.gain.value=v;s.buffer=b;s.connect(fl).connect(g).connect(ac.destination);s.start()}
-function chitter(){for(let i=0;i<4;i++)setTimeout(()=>noise(.03,3200,.07,'bandpass'),i*55)}
-function humOn(){if(!ac||hum)return;const o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();o.type='sawtooth';o.frequency.value=48;f.type='lowpass';f.frequency.value=220;g.gain.value=.05;o.connect(f).connect(g).connect(ac.destination);o.start();hum={o,g}}
+function chitter(pos){if(sfx('chitter',{vol:.55,rate:.85+Math.random()*.35,pan:pos?panOf(pos):0}))return;for(let i=0;i<4;i++)setTimeout(()=>noise(.03,3200,.07,'bandpass'),i*55)}
+function humOn(){if(!ac||hum)return;const h=sfx('hum',{vol:.4,loop:true});if(h){hum={o:h.src,g:h.g};return}const o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();o.type='sawtooth';o.frequency.value=48;f.type='lowpass';f.frequency.value=220;g.gain.value=.05;o.connect(f).connect(g).connect(ac.destination);o.start();hum={o,g}}
 function humOff(){if(!hum)return;try{hum.g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.6);hum.o.stop(ac.currentTime+.7)}catch(e){}hum=null}
 const buzz=ms=>{try{navigator.vibrate?.(ms)}catch(e){}};
-function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();decodeSfx()}catch(e){}}
 
 // ---------- state & HUD ----------
 let mode='menu',xr=false,session=null,hitSrc=null,floorY=0;
@@ -430,7 +443,7 @@ function openPortal(pos,faceTo){
   pDisc.scale.setScalar(.001);pRing.scale.setScalar(.001);segs.scale.setScalar(1.6);segs.visible=false;embers.visible=false;
   hp=100;heat=0;locked=0;kills=0;weak=0;shots=0;hits=0;startT=clock;spawnT=1.2;packLeft=0;inv=0;
   mode='play';$('#menu').hidden=true;$('#over').hidden=true;$('#hud').hidden=false;vm.visible=true;
-  hint('');noise(1.2,300,.12);objective();
+  hint('');sfx('portal',{vol:.9})||noise(1.2,300,.12);objective();
 }
 function endMission(win){
   mode='over';firing=false;sealing=false;humOff();vm.visible=false;$('#hud').hidden=true;hint('');
@@ -444,14 +457,14 @@ function endMission(win){
 // ---------- shooting ----------
 const ray=new THREE.Raycaster();
 function fireShot(){
-  shots++;heat+=.06;if(heat>=1){heat=1;locked=2;tone(180,.4,'square',.05,80)}
+  shots++;heat+=.06;if(heat>=1){heat=1;locked=2;sfx('vent',{vol:.7})||tone(180,.4,'square',.05,80)}
   const o=camPos(),d=camDir();ray.set(o,d);ray.far=15;
   const targets=[];for(const s of skitters)if(!s.dead)targets.push(s.hitS,s.hitB);
   const all=ray.intersectObjects(targets,false);
   let h=all[0];if(h&&!h.object.userData.weak){const ws=all.find(x=>x.object.userData.weak&&x.object.userData.s===h.object.userData.s);if(ws)h=ws}
   const mp=muzzle.getWorldPosition(new THREE.Vector3()),end=h?h.point:o.clone().addScaledVector(d,10);
   bolt(mp,end);muzzle.visible=true;muzzle.material.rotation=Math.random()*6;flashLight.intensity=1.2;setTimeout(()=>{muzzle.visible=false;flashLight.intensity=0},45);
-  recoil=1;tone(1100,.05,'square',.025,500);
+  recoil=1;sfx('shot',{vol:.5,rate:.94+Math.random()*.12})||tone(1100,.05,'square',.025,500);
   if(!h)return;
   hits++;const s=h.object.userData.s;
   if(h.object.userData.weak){weak++;hitMarker(true);killSkitter(s,true);
@@ -462,8 +475,9 @@ function killSkitter(s,isWeak,splash){
   if(s.dead)return;s.dead=true;s.state='die';s.t=0;kills++;
   const p=s.g.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.15,0));
   burst(p,0x1b1e24,10,1.1);burst(p,new THREE.Color(2.4,1.4,.3),isWeak?26:12,isWeak?2:1.2);
-  if(isWeak){noise(.25,1400,.18);tone(1300,.12,'triangle',.06);pop(p,'Weak point','#ffb23f');buzz(30)}
-  else{tone(320,.12,'sawtooth',.04,110);buzz(12)}
+  const pn=panOf(p);
+  if(isWeak){sfx('weak',{vol:.85,pan:pn})||(noise(.25,1400,.18),tone(1300,.12,'triangle',.06));pop(p,'Weak point','#ffb23f');buzz(30)}
+  else{sfx('death',{vol:.7,rate:.9+Math.random()*.2,pan:pn})||tone(320,.12,'sawtooth',.04,110);buzz(12)}
   if(splash)pop(p,'Splash','#ff6a1f');
   objective();
 }
@@ -580,10 +594,10 @@ function updatePortal(dt){
   if(pState==='disturb'){
     pRing.scale.setScalar(.15+Math.random()*.15);pLight.intensity=Math.random()*1.5;pGlow.material.opacity=.4*Math.random();
     if(Math.random()<.4)burst(portal.position.clone().add(new THREE.Vector3((Math.random()-.5)*.6,PH+(Math.random()-.5)*.6,0)),new THREE.Color(2,1.2,.3),1,.6);
-    if(pT>1.3){pState='charge';pT=0;segs.visible=true;tone(110,1.1,'sawtooth',.05,330)}
+    if(pT>1.3){pState='charge';pT=0;segs.visible=true;if(!sfxBuf.portal)tone(110,1.1,'sawtooth',.05,330)}
   }else if(pState==='charge'){
     const k=ease(pT/1.1);pRing.scale.setScalar(.3+.7*k);segs.scale.setScalar(1.6-.6*k);pLight.intensity=2*k;pGlow.material.opacity=.6*k;
-    if(pT>1.1){pState='opening';pT=0;noise(.6,500,.2);buzz(60);humOn();embers.visible=true}
+    if(pT>1.1){pState='opening';pT=0;if(!sfxBuf.portal)noise(.6,500,.2);buzz(60);humOn();embers.visible=true}
   }else if(pState==='opening'){
     const k=ease(pT/.7);pDisc.scale.setScalar(Math.max(.001,k));scorch.material.opacity=.35*k;pLight.intensity=3*flick;
     if(pT>.7){pState='active';pT=0;banner('Breach open');objective()}
@@ -611,7 +625,7 @@ function updateSkitters(dt){
       const side=new THREE.Vector3(-dir.z,0,dir.x).multiplyScalar(Math.sin(clock*4.2+s.phase)*.7);
       const v=dir.clone().add(side).normalize().multiplyScalar(.85+Math.min(.5,kills*.02));
       s.pos.addScaledVector(v,dt);s.pos.y=floorY;s.g.rotation.y=Math.atan2(v.x,v.z);moving=true;
-      if(dist<1.45){s.state='wind';s.t=0;s.from.copy(s.pos);chitter()}
+      if(dist<1.45){s.state='wind';s.t=0;s.from.copy(s.pos);chitter(s.pos)}
     }else if(s.state==='wind'){
       const dir=target.clone().sub(s.pos);s.g.rotation.y=Math.atan2(dir.x,dir.z);s.bodyG.position.y=-.04*Math.min(1,s.t/.35);s.bodyG.rotation.x=.25*Math.min(1,s.t/.35);
       if(s.t>.4){s.state='leap';s.t=0;s.from.copy(s.pos);s.to.copy(c).addScaledVector(camDir(),.2);s.to.y-=.25;noise(.15,2000,.08,'bandpass')}
@@ -619,7 +633,7 @@ function updateSkitters(dt){
       const k=Math.min(1,s.t/.42);s.pos.lerpVectors(s.from,s.to,k);s.pos.y+=Math.sin(k*Math.PI)*.35;s.bodyG.rotation.x=-.6;
       for(const L of s.legs)L.up.rotation.z=.9;
       if(k>=1){
-        if(inv<=0){hp-=10;inv=.4;$('#hitflash').classList.add('on');setTimeout(()=>$('#hitflash').classList.remove('on'),90);buzz([60,30,60]);noise(.3,600,.25);tone(140,.25,'sawtooth',.08,60)}
+        if(inv<=0){hp-=10;inv=.4;$('#hitflash').classList.add('on');setTimeout(()=>$('#hitflash').classList.remove('on'),90);buzz([60,30,60]);sfx('hit',{vol:.9})||(noise(.3,600,.25),tone(140,.25,'sawtooth',.08,60))}
         s.dead=true;s.state='die';s.t=0;burst(s.pos.clone(),0x1b1e24,8,1);
         if(hp<=0){hp=0;endMission(false);return}
       }
@@ -670,7 +684,7 @@ renderer.setAnimationLoop((time,frame)=>{
       $('#seal').hidden=false;
       if(sealing&&aimed){sealP=Math.min(1,sealP+dt/4);if(Math.random()<.3)tone(900+sealP*600,.05,'sine',.03)}else sealP=Math.max(0,sealP-dt*.15);
       stitches.children.forEach((m,i)=>m.visible=i<Math.floor(sealP*16));objective();
-      if(sealP>=1){pState='closing';pT=0;humOff();noise(.8,700,.3);tone(1400,.6,'sine',.07,200);buzz([40,40,120]);
+      if(sealP>=1){pState='closing';pT=0;humOff();sfx('seal',{vol:.95})||(noise(.8,700,.3),tone(1400,.6,'sine',.07,200));buzz([40,40,120]);
         for(const s of skitters)if(!s.dead)killSkitter(s,false);$('#seal').hidden=true;hint('')}
     }else $('#seal').hidden=true;
     updateSkitters(dt);updateViewmodel(dt);
