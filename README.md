@@ -10,8 +10,14 @@ https://rahul-nanda-git.github.io/project-fold/
 
 Breach 01 is the "first playable" from the development plan: one portal, one weapon and one enemy, taken through the whole mission loop.
 
-1. **Scan:** tap **Start AR** (Chrome on an Android phone with Google Play Services for AR) and move your phone slowly over the floor.
-2. **Deploy:** when the amber ring appears 2–3 metres away, tap it. An Entry Portal flickers, builds up energy and tears open on your real floor.
+There are three ways to play:
+
+- **Camera AR** works on any phone and browser. It uses the back camera plus the motion sensors, so the portal stays in place as you turn the phone. This is how Pokémon GO's basic AR mode works.
+- **Room AR** works on ARCore-certified phones in Chrome. It adds real floor tracking.
+- **Play in 3D** works anywhere, with no camera.
+
+1. **Scan:** in Room AR, move your phone slowly over the floor. In Camera AR, the portal opens 2.4 m ahead of where you point.
+2. **Deploy:** in Room AR, tap the amber ring 2–3 metres away. An Entry Portal flickers, builds up energy and tears open on your real floor.
 3. **Invasion:** Skitterlings crawl out, zig-zag towards you and leap at you from about 1.5 m.
 4. **Combat:** you aim by moving the phone. Hold **FIRE** to shoot the KR-2 Pulse Carbine. It uses heat, not ammo, and if it overheats it locks for a moment. A hit on the glowing sac is a weak-point kill that splashes nearby Skitterlings.
 5. **Containment:** after 12 kills the breach becomes unstable. Aim at the portal and hold **SEAL** to stitch it shut.

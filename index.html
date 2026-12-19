@@ -24,6 +24,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </style>
 </head>
 <body>
+<video id="camfeed" playsinline muted autoplay style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:0"></video>
 <div id="ui">
 <style>
 #ui{position:fixed;inset:0;pointer-events:none;z-index:2;font-family:Inter,system-ui,sans-serif}
@@ -79,7 +80,7 @@ h1 span{color:var(--ember)}
       <p class="tag">PROJECT FOLD · FIRST PLAYABLE</p>
       <h1>Breach <span>01</span></h1>
       <p>Open an Entry Portal on your floor. Skitterlings will pour out and leap at you. Hold FIRE to shoot with the KR-2 and aim for the glowing sac on their backs. Once enough are down, aim at the portal and hold SEAL to stitch it shut.</p>
-      <div class="row"><button id="playAR" disabled>Start AR</button><button id="playARlite" class="alt" hidden>Try compatible AR</button><button id="play3D" class="alt">Play in 3D</button></div>
+      <div class="row"><button id="playCam">Camera AR</button><button id="playAR" class="alt" disabled>Room AR</button><button id="playARlite" class="alt" hidden>Try compatible AR</button><button id="play3D" class="alt">Play in 3D</button></div>
       <p class="note" id="msg">Checking for AR support…</p>
     </div>
   </section>
@@ -93,9 +94,11 @@ h1 span{color:var(--ember)}
   </section>
 </div>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 /* Project Fold prototype © 2026 Rahul Nanda. All rights reserved. Powered by Nearbuystore.in */
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import * as THREE from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 {
 const $=s=>document.querySelector(s),ui=$('#ui');
 const KILLS_TO_SEAL=12;
@@ -103,23 +106,35 @@ const KILLS_TO_SEAL=12;
 // ---------- renderer ----------
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.domElement.style.zIndex='1';
 document.body.prepend(renderer.domElement);
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.01,60);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,60);
+{const pm=new THREE.PMREMGenerator(renderer);scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture;}
 camera.rotation.order='YXZ';scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xdfe8ff,0x2a2018,1.1));
-const key=new THREE.DirectionalLight(0xffffff,1.2);key.position.set(1,3,2);scene.add(key);
+scene.add(new THREE.HemisphereLight(0xdfe8ff,0x2a2018,.7));
+const key=new THREE.DirectionalLight(0xfff1e0,1.6);key.position.set(1.2,4,1.6);key.castShadow=true;key.shadow.mapSize.set(1024,1024);
+Object.assign(key.shadow.camera,{left:-3,right:3,top:3,bottom:-3,near:.5,far:12});key.shadow.bias=-.0008;key.shadow.radius=4;scene.add(key);scene.add(key.target);
 addEventListener('resize',()=>{if(renderer.xr.isPresenting)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
 // 3D-mode stand-in room (hidden in AR)
 const room=new THREE.Group();scene.add(room);
 {
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(9,9),new THREE.MeshStandardMaterial({color:0x6b5d52,roughness:.9}));floor.rotation.x=-Math.PI/2;room.add(floor);
-  const wallM=new THREE.MeshStandardMaterial({color:0xb8b0a4,roughness:.95,side:THREE.BackSide});
-  const box=new THREE.Mesh(new THREE.BoxGeometry(9,2.7,9),wallM);box.position.y=1.35;room.add(box);
-  const rug=new THREE.Mesh(new THREE.CircleGeometry(1.4,40),new THREE.MeshStandardMaterial({color:0x3d4a5c,roughness:1}));rug.rotation.x=-Math.PI/2;rug.position.set(0,.002,-1.2);room.add(rug);
+  const wood=canvasTex(512,(g,s)=>{for(let i=0;i<8;i++){const y=i*s/8;g.fillStyle=['#7a5a3f','#6f5139','#84624a','#755640'][i%4];g.fillRect(0,y,s,s/8);
+      g.strokeStyle='rgba(40,25,15,.55)';g.lineWidth=3;g.strokeRect(-2,y,s+4,s/8);const off=(i*137)%s;g.beginPath();g.moveTo(off,y);g.lineTo(off,y+s/8);g.stroke();
+      g.strokeStyle='rgba(255,230,200,.06)';g.lineWidth=1;for(let k=0;k<6;k++){g.beginPath();g.moveTo(0,y+6+k*9);g.bezierCurveTo(s*.3,y+3+k*9,s*.6,y+10+k*9,s,y+6+k*9);g.stroke()}}});
+  wood.wrapS=wood.wrapT=THREE.RepeatWrapping;wood.repeat.set(3,3);wood.anisotropy=8;
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(9,9),new THREE.MeshStandardMaterial({map:wood,roughness:.55,metalness:0}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;room.add(floor);
+  const wallM=new THREE.MeshStandardMaterial({color:0xcfc6b8,roughness:.95});
+  for(const [x,z,ry] of [[0,-4.5,0],[0,4.5,Math.PI],[-4.5,0,Math.PI/2],[4.5,0,-Math.PI/2]]){const w=new THREE.Mesh(new THREE.PlaneGeometry(9,2.8),wallM);w.position.set(x,1.4,z);w.rotation.y=ry;room.add(w)}
+  const ceil=new THREE.Mesh(new THREE.PlaneGeometry(9,9),new THREE.MeshStandardMaterial({color:0xe9e4dc,roughness:1}));ceil.rotation.x=Math.PI/2;ceil.position.y=2.8;room.add(ceil);
+  const skirt=new THREE.MeshStandardMaterial({color:0xf2efe9,roughness:.6});
+  for(const [x,z,ry] of [[0,-4.49,0],[0,4.49,Math.PI],[-4.49,0,Math.PI/2],[4.49,0,-Math.PI/2]]){const b=new THREE.Mesh(new THREE.BoxGeometry(9,.1,.02),skirt);b.position.set(x,.05,z);b.rotation.y=ry;room.add(b)}
+  const win=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.2),new THREE.MeshBasicMaterial({color:0xbfd8ff}));win.position.set(1.6,1.6,-4.48);room.add(win);
+  const rug=new THREE.Mesh(new THREE.CircleGeometry(1.4,48),new THREE.MeshStandardMaterial({color:0x3d4a5c,roughness:1}));rug.rotation.x=-Math.PI/2;rug.position.set(0,.012,-1.2);rug.receiveShadow=true;room.add(rug);
   const fm=new THREE.MeshStandardMaterial({color:0x4b3a2e,roughness:.7});
-  const sofa=new THREE.Mesh(new THREE.BoxGeometry(2,.8,.8),fm);sofa.position.set(-2.8,.4,-3.4);room.add(sofa);
-  const table=new THREE.Mesh(new THREE.BoxGeometry(1,.5,.6),fm);table.position.set(2.6,.25,-2.2);room.add(table);
+  const sofa=new THREE.Mesh(new THREE.BoxGeometry(2,.8,.8),fm);sofa.position.set(-2.8,.4,-3.4);sofa.castShadow=sofa.receiveShadow=true;room.add(sofa);
+  const table=new THREE.Mesh(new THREE.BoxGeometry(1,.5,.6),fm);table.position.set(2.6,.25,-2.2);table.castShadow=table.receiveShadow=true;room.add(table);
 }
 
 // ---------- textures ----------
@@ -134,7 +149,7 @@ const portal=new THREE.Group();portal.visible=false;scene.add(portal);
 const PH=.78; // portal centre height
 const pDisc=new THREE.Mesh(new THREE.CircleGeometry(.56,64),new THREE.MeshBasicMaterial({map:swirlTex,transparent:true,depthWrite:false}));pDisc.position.y=PH;portal.add(pDisc);
 const emberM=new THREE.MeshStandardMaterial({color:0xff6a1f,emissive:0xff6a1f,emissiveIntensity:2.2});
-const pRing=new THREE.Mesh(new THREE.TorusGeometry(.6,.03,12,96),emberM);pRing.position.y=PH;portal.add(pRing);
+const pRing=new THREE.Mesh(new THREE.TorusGeometry(.6,.03,12,96),emberM);pRing.position.y=PH;pRing.castShadow=true;portal.add(pRing);
 const segs=new THREE.Group();segs.position.y=PH;portal.add(segs);
 const segM=new THREE.MeshStandardMaterial({color:0x2a2f38,metalness:.7,roughness:.35,emissive:0xffb23f,emissiveIntensity:.25});
 for(let i=0;i<14;i++){const a=i/14*Math.PI*2,m=new THREE.Mesh(new THREE.BoxGeometry(.12,.05,.05),segM);m.position.set(Math.cos(a)*.74,Math.sin(a)*.74,0);m.rotation.z=a+Math.PI/2;segs.add(m)}
@@ -144,7 +159,9 @@ for(let i=0;i<16;i++){const a=i/16*Math.PI*2,m=new THREE.Mesh(new THREE.BoxGeome
 const pGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));pGlow.position.y=PH;pGlow.scale.setScalar(2.4);portal.add(pGlow);
 const pLight=new THREE.PointLight(0xff7a2a,0,5,1.5);pLight.position.set(0,PH,.3);portal.add(pLight);
 const pHit=new THREE.Mesh(new THREE.SphereGeometry(.7,12,8),new THREE.MeshBasicMaterial({visible:false}));pHit.position.y=PH;portal.add(pHit);
-const scorch=new THREE.Mesh(new THREE.RingGeometry(.2,.75,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xff6a1f,transparent:true,opacity:.0,depthWrite:false}));scorch.position.y=.004;portal.add(scorch);
+const scorch=new THREE.Mesh(new THREE.RingGeometry(.2,.75,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xff6a1f,transparent:true,opacity:.0,depthWrite:false}));scorch.position.y=.02;portal.add(scorch);
+// shadow catcher: invisible floor that only shows shadows, so enemies sit on your real floor
+const catcher=new THREE.Mesh(new THREE.PlaneGeometry(8,8).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.45}));catcher.position.y=.015;catcher.receiveShadow=true;catcher.visible=false;portal.add(catcher);
 let pState='off',pT=0,sealP=0;
 
 // placement reticle
@@ -152,7 +169,7 @@ const reticle=new THREE.Mesh(new THREE.RingGeometry(.16,.2,40).rotateX(-Math.PI/
 reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
 
 // ---------- Skitterling ----------
-const chitin=new THREE.MeshStandardMaterial({color:0x1b1e24,metalness:.55,roughness:.32});
+const chitin=new THREE.MeshPhysicalMaterial({color:0x15171c,metalness:.3,roughness:.28,clearcoat:1,clearcoatRoughness:.15,envMapIntensity:1.3});
 const limbM=new THREE.MeshStandardMaterial({color:0x2a2f38,metalness:.5,roughness:.45});
 const eyeM=new THREE.MeshStandardMaterial({color:0xffb23f,emissive:0xffb23f,emissiveIntensity:2});
 const crackM=new THREE.MeshStandardMaterial({color:0xff6a1f,emissive:0xff6a1f,emissiveIntensity:1.6});
@@ -163,7 +180,7 @@ const G={body:new THREE.SphereGeometry(.1,22,14),head:new THREE.SphereGeometry(.
 let skitters=[];
 function makeSkitter(){
   const g=new THREE.Group(),bodyG=new THREE.Group();g.add(bodyG);
-  const body=new THREE.Mesh(G.body,chitin);body.scale.set(1,.55,1.5);body.position.y=.12;bodyG.add(body);
+  const body=new THREE.Mesh(G.body,chitin);body.scale.set(1,.55,1.5);body.position.y=.12;body.castShadow=true;bodyG.add(body);
   for(const x of[-.04,.03]){const c=new THREE.Mesh(G.crack,crackM);c.position.set(x,.175,0);c.rotation.y=x*6;bodyG.add(c)}
   const head=new THREE.Mesh(G.head,chitin);head.position.set(0,.115,.16);bodyG.add(head);
   for(const x of[-.022,.022]){const e=new THREE.Mesh(G.eye,eyeM);e.position.set(x,.135,.205);bodyG.add(e);
@@ -174,8 +191,8 @@ function makeSkitter(){
   for(let i=0;i<6;i++){
     const side=i<3?1:-1,z=[.08,0,-.08][i%3];
     const hip=new THREE.Group();hip.position.set(side*.07,.12,z);hip.scale.x=side;hip.rotation.y=side*[-.5,0,.5][i%3]*-1;bodyG.add(hip);
-    const up=new THREE.Group();up.rotation.z=.55;hip.add(up);up.add(new THREE.Mesh(G.upper,limbM));
-    const lo=new THREE.Group();lo.position.x=.13;lo.rotation.z=-1.75;up.add(lo);lo.add(new THREE.Mesh(G.lower,limbM));
+    const up=new THREE.Group();up.rotation.z=.55;hip.add(up);{const m=new THREE.Mesh(G.upper,limbM);m.castShadow=true;up.add(m)}
+    const lo=new THREE.Group();lo.position.x=.13;lo.rotation.z=-1.75;up.add(lo);{const m=new THREE.Mesh(G.lower,limbM);m.castShadow=true;lo.add(m)}
     legs.push({hip,up,base:hip.rotation.y,phase:(i===0||i===4||i===2)?0:Math.PI});
   }
   const hitB=new THREE.Mesh(G.hitB,hitM);hitB.position.y=.13;g.add(hitB);
@@ -248,6 +265,7 @@ function objective(){$('#objective').textContent=pState==='unstable'?'Breach uns
 function clearSkitters(){for(const s of skitters)scene.remove(s.g);skitters=[]}
 function openPortal(pos,faceTo){
   portal.position.copy(pos);portal.lookAt(faceTo.x,pos.y,faceTo.z);portal.visible=true;
+  key.target.position.copy(pos).add(new THREE.Vector3(0,0,0));key.position.copy(pos).add(new THREE.Vector3(1.2,4,1.6));
   pState='disturb';pT=0;sealP=0;stitches.children.forEach(s=>s.visible=false);
   pDisc.scale.setScalar(.001);pRing.scale.setScalar(.001);segs.scale.setScalar(1.6);segs.visible=false;
   hp=100;heat=0;locked=0;kills=0;weak=0;shots=0;hits=0;startT=clock;spawnT=1.2;packLeft=0;inv=0;
@@ -335,19 +353,43 @@ async function startAR(lite){
   try{session=await navigator.xr.requestSession('immersive-ar',lite===true?{optionalFeatures:['hit-test','dom-overlay'],domOverlay:{root:ui}}:{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:ui}})}
   catch(e){arProblem(e);return}
   renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(session);
-  xr=true;scene.background=null;room.visible=false;
+  xr=true;scene.background=null;room.visible=false;catcher.visible=true;
   session.addEventListener('end',()=>{xr=false;hitSrc=null;session=null;noOverlay=false;room.visible=true;scene.background=new THREE.Color(0x0c0e12);if(mode==='over'){$('#menu').hidden=true;$('#over').hidden=false}else toMenu()});
   try{const vs=await session.requestReferenceSpace('viewer');hitSrc=await session.requestHitTestSource({space:vs})}catch(e){}
   mode='place';$('#menu').hidden=true;noOverlay=!session.domOverlayState;
   hint(hitSrc?'Scan the floor slowly. When the amber ring appears 2–3 metres away, tap to open the breach.':'Floor tracking isn\'t available on this phone. Point at the floor ahead and tap to open the breach.');
 }
+// ---------- Camera AR: back camera + motion sensors, works in any browser ----------
+let camMode=false,gyroOK=false;
+const zee=new THREE.Vector3(0,0,1),qPortrait=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),qTmp=new THREE.Quaternion(),eul=new THREE.Euler(),gyroQ=new THREE.Quaternion();
+function onOrient(e){
+  if(e.alpha==null)return;gyroOK=true;const d=Math.PI/180,orient=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*d;
+  eul.set(e.beta*d,e.alpha*d,-e.gamma*d,'YXZ');gyroQ.setFromEuler(eul).multiply(qPortrait).multiply(qTmp.setFromAxisAngle(zee,-orient));
+}
+function aimYaw(){return gyroOK?new THREE.Euler().setFromQuaternion(gyroQ,'YXZ').y:yaw}
+function stopCamera(){const v=$('#camfeed');if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}v.style.display='none';camMode=false;catcher.visible=false;camera.fov=70;camera.updateProjectionMatrix()}
+function portalAhead(){const y=aimYaw();openPortal(new THREE.Vector3(-Math.sin(y)*2.4,0,-Math.cos(y)*2.4),camera.position)}
+async function startCam(){
+  unlockAudio();
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+  addEventListener('deviceorientation',onOrient);
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})}
+  catch(e){$('#msg').textContent=`The camera was blocked. Allow the camera for this site, then try again. (${e.name})`;return}
+  const v=$('#camfeed');v.srcObject=stream;v.style.display='block';try{await v.play()}catch(e){}
+  camMode=true;xr=false;scene.background=null;room.visible=false;catcher.visible=true;floorY=0;
+  camera.fov=62;camera.updateProjectionMatrix();camera.position.set(0,1.35,0);yaw=0;pitch=-.25;
+  await new Promise(r=>setTimeout(r,350));
+  portalAhead();
+  hint(gyroOK?'Point your phone at the portal on the floor ahead. Turn your body to aim, hold FIRE to shoot.':'No motion sensor found: drag to look around, hold FIRE to shoot.');
+}
 function start3D(){
-  unlockAudio();xr=false;scene.background=new THREE.Color(0x0c0e12);room.visible=true;floorY=0;
+  unlockAudio();if(camMode)stopCamera();xr=false;scene.background=new THREE.Color(0x0c0e12);room.visible=true;catcher.visible=false;floorY=0;
   camera.position.set(0,1.35,1.2);yaw=0;pitch=-.18;
   openPortal(new THREE.Vector3(0,0,-2.4),camera.position);
   hint('Drag to look around. Hold FIRE (or Space) to shoot.');
 }
-function toMenu(){mode='menu';firing=false;humOff();clearSkitters();portal.visible=false;pState='off';gun.visible=false;reticle.visible=false;$('#over').hidden=true;$('#hud').hidden=true;$('#menu').hidden=false;hint('')}
+function toMenu(){if(camMode)stopCamera();scene.background=new THREE.Color(0x0c0e12);room.visible=true;mode='menu';firing=false;humOff();clearSkitters();portal.visible=false;pState='off';gun.visible=false;reticle.visible=false;$('#over').hidden=true;$('#hud').hidden=true;$('#menu').hidden=false;hint('')}
 
 // ---------- off-screen arrows ----------
 const arrowBox=$('#arrows'),arrowEls=[];
@@ -431,7 +473,7 @@ let last=0;
 renderer.setAnimationLoop((time,frame)=>{
   const dt=Math.min(.05,last?(time-last)/1000:0);last=time;clock+=dt;
   if(frame&&mode==='place'&&hitSrc){const r=frame.getHitTestResults(hitSrc);if(r.length){const pose=r[0].getPose(renderer.xr.getReferenceSpace());reticle.visible=true;reticle.matrix.fromArray(pose.transform.matrix)}else reticle.visible=false}
-  if(!xr)camera.rotation.set(pitch,yaw,0);
+  if(camMode&&gyroOK)camera.quaternion.slerp(gyroQ,.45);else if(!xr)camera.rotation.set(pitch,yaw,0);
   updatePortal(dt);
   if(mode==='play'){
     if(inv>0)inv-=dt;
@@ -440,6 +482,7 @@ renderer.setAnimationLoop((time,frame)=>{
     fireCD-=dt;
     if(firing&&locked<=0&&fireCD<=0&&(pState==='active'||pState==='unstable')){fireShot();fireCD=.12}
     gun.position.z+=(-.36-gun.position.z)*Math.min(1,dt*18);
+    gun.position.x=camera.aspect<1?.065:.17;
     const fins=gun.userData.heatFins;fins.forEach((f,i)=>f.material.emissive.setHex(heat>.75?0xff6a1f:0x34e0ff));
     if(pState==='active'||pState==='unstable'){
       spawnT-=dt;
@@ -469,11 +512,11 @@ renderer.setAnimationLoop((time,frame)=>{
   drawArrows();
 });
 
-$('#play3D').onclick=start3D;$('#playAR').onclick=()=>startAR(false);$('#playARlite').onclick=()=>startAR(true);
-$('#again').onclick=()=>{clearSkitters();if(xr){mode='place';$('#over').hidden=true;hint('Tap the floor 2–3 metres away to open a new breach.')}else start3D()};
+$('#play3D').onclick=start3D;$('#playCam').onclick=startCam;$('#playAR').onclick=()=>startAR(false);$('#playARlite').onclick=()=>startAR(true);
+$('#again').onclick=()=>{clearSkitters();if(xr){mode='place';$('#over').hidden=true;hint('Tap the floor 2–3 metres away to open a new breach.')}else if(camMode)portalAhead();else start3D()};
 $('#exit').onclick=()=>{if(session)session.end();else toMenu()};
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar')}catch(e){}
-  $('#playAR').disabled=!ok;$('#msg').textContent=ok?'Clear a space about 3 metres deep in front of you. Play standing or seated.':'AR needs an Android phone with Google Play Services for AR. You can play in 3D here.'})();
+  $('#playAR').disabled=!ok;$('#msg').textContent=ok?'Camera AR works on any phone. Room AR adds real floor tracking on ARCore phones.':'Camera AR works on any phone. Room AR (floor tracking) isn\'t available on this device.'})();
 scene.background=new THREE.Color(0x0c0e12);camera.position.set(0,1.35,1.2);camera.rotation.set(-.18,0,0);
 if(location.hash==='#debug')window.__f={skitters:()=>skitters,camera,THREE,state:()=>({mode,pState,kills,hp,sealP})};
 }
