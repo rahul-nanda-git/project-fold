@@ -79,7 +79,7 @@ h1 span{color:var(--ember)}
       <p class="tag">PROJECT FOLD · FIRST PLAYABLE</p>
       <h1>Breach <span>01</span></h1>
       <p>Open an Entry Portal on your floor. Skitterlings will pour out and leap at you. Hold FIRE to shoot with the KR-2 and aim for the glowing sac on their backs. Once enough are down, aim at the portal and hold SEAL to stitch it shut.</p>
-      <div class="row"><button id="playAR" disabled>Start AR</button><button id="play3D" class="alt">Play in 3D</button></div>
+      <div class="row"><button id="playAR" disabled>Start AR</button><button id="playARlite" class="alt" hidden>Try compatible AR</button><button id="play3D" class="alt">Play in 3D</button></div>
       <p class="note" id="msg">Checking for AR support…</p>
     </div>
   </section>
@@ -260,6 +260,7 @@ function endMission(win){
   $('#overTag').textContent=win?'BREACH CONTAINED':'PLAYZONE LOST';$('#overTitle').textContent=win?'Mission complete':'You were overrun';
   $('#sTime').textContent=`${t/60|0}:${String(t%60).padStart(2,'0')}`;$('#sKills').textContent=kills;$('#sWeak').textContent=weak;$('#sAcc').textContent=(shots?Math.round(hits/shots*100):0)+'%';
   $('#exit').textContent=xr?'Exit AR':'Menu';$('#over').hidden=false;
+  if(session&&noOverlay)setTimeout(()=>{if(session)session.end()},2500); // no on-screen overlay: leave AR so the results show
 }
 
 // ---------- shooting ----------
@@ -307,24 +308,38 @@ addEventListener('pointerup',()=>drag=null);
 
 // AR placement: a tap on the floor opens the portal
 const ctrl=renderer.xr.getController(0);scene.add(ctrl);
+let noOverlay=false;
+ctrl.addEventListener('selectstart',()=>{if(mode==='play'&&noOverlay){firing=true;sealing=true}});
+ctrl.addEventListener('selectend',()=>{if(noOverlay){firing=false;sealing=false}});
 ctrl.addEventListener('select',()=>{
-  if(mode!=='place'||!reticle.visible)return;
-  const p=new THREE.Vector3().setFromMatrixPosition(reticle.matrix),c=camPos();
+  if(mode!=='place')return;
+  if(!reticle.visible&&hitSrc)return;
+  const c=camPos();let p;
+  if(reticle.visible)p=new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+  else{const f=camDir();f.y=0;f.normalize();p=c.clone().addScaledVector(f,2.4);p.y=c.y-1.3}
   const d=Math.hypot(p.x-c.x,p.z-c.z);
   if(d<1.6){hint('Too close. Aim at the floor at least 2 metres away.');tone(200,.15,'square',.04);return}
   floorY=p.y;reticle.visible=false;openPortal(p,c);
 });
 
-async function startAR(){
+function arProblem(e){
+  const n=e&&e.name||'',m=(e&&e.message||'').slice(0,140);
+  let why='AR could not start.';
+  if(n==='NotAllowedError'||n==='SecurityError')why='AR was blocked. Allow the camera for this site (Chrome › ⋮ › Settings › Site settings › Camera), and open the link in Chrome itself, not inside another app.';
+  else if(n==='NotSupportedError')why='This phone is missing an AR feature. Install or update "Google Play Services for AR" from the Play Store, then try again, or tap Try compatible AR.';
+  $('#msg').textContent=why+(n?` (${n}${m?': '+m:''})`:'');
+  $('#playARlite').hidden=false;
+}
+async function startAR(lite){
   unlockAudio();
-  try{session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:ui}})}
-  catch(e){$('#msg').textContent='AR could not start on this device. Try Play in 3D.';return}
+  try{session=await navigator.xr.requestSession('immersive-ar',lite===true?{optionalFeatures:['hit-test','dom-overlay'],domOverlay:{root:ui}}:{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:ui}})}
+  catch(e){arProblem(e);return}
   renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(session);
   xr=true;scene.background=null;room.visible=false;
-  session.addEventListener('end',()=>{xr=false;hitSrc=null;session=null;toMenu()});
+  session.addEventListener('end',()=>{xr=false;hitSrc=null;session=null;noOverlay=false;room.visible=true;scene.background=new THREE.Color(0x0c0e12);if(mode==='over'){$('#menu').hidden=true;$('#over').hidden=false}else toMenu()});
   try{const vs=await session.requestReferenceSpace('viewer');hitSrc=await session.requestHitTestSource({space:vs})}catch(e){}
-  mode='place';$('#menu').hidden=true;
-  hint('Scan the floor slowly. When the amber ring appears 2–3 metres away, tap to open the breach.');
+  mode='place';$('#menu').hidden=true;noOverlay=!session.domOverlayState;
+  hint(hitSrc?'Scan the floor slowly. When the amber ring appears 2–3 metres away, tap to open the breach.':'Floor tracking isn\'t available on this phone. Point at the floor ahead and tap to open the breach.');
 }
 function start3D(){
   unlockAudio();xr=false;scene.background=new THREE.Color(0x0c0e12);room.visible=true;floorY=0;
@@ -454,7 +469,7 @@ renderer.setAnimationLoop((time,frame)=>{
   drawArrows();
 });
 
-$('#play3D').onclick=start3D;$('#playAR').onclick=startAR;
+$('#play3D').onclick=start3D;$('#playAR').onclick=()=>startAR(false);$('#playARlite').onclick=()=>startAR(true);
 $('#again').onclick=()=>{clearSkitters();if(xr){mode='place';$('#over').hidden=true;hint('Tap the floor 2–3 metres away to open a new breach.')}else start3D()};
 $('#exit').onclick=()=>{if(session)session.end();else toMenu()};
 (async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar')}catch(e){}
